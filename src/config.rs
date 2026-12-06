@@ -193,6 +193,30 @@ impl Config {
         Ok(cfg)
     }
 
+    /// Replaces the fields `keys` with those of a backup. Fields missing from
+    /// `values` get their default, other entries of `values` are ignored.
+    pub fn restored(
+        &self,
+        keys: &[&str],
+        values: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Self, String> {
+        let mut patch = serde_json::to_value(Self::default()).unwrap();
+        let patch = patch.as_object_mut().unwrap();
+        patch.retain(|k, _| keys.contains(&k.as_str()));
+        for (k, v) in patch.iter_mut() {
+            if let Some(value) = values.get(k) {
+                *v = value.clone();
+            }
+        }
+        let mut all = serde_json::to_value(self).unwrap();
+        all.as_object_mut().unwrap().extend(patch.clone());
+        // Checked before `merged` tidies up, which drops invalid applications.
+        serde_json::from_value::<Config>(all)
+            .map_err(|e| format!("invalid settings: {e}"))?
+            .validate()?;
+        self.merged(patch.clone().into())
+    }
+
     pub fn key_codes(&self) -> Vec<KeyCode> {
         self.keys.iter().filter_map(|k| parse_key(k)).collect()
     }

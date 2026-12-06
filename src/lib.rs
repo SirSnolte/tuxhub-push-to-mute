@@ -1,6 +1,7 @@
 //! Mutes voice chat applications while an in-game push-to-talk key is held.
 
 pub mod audio;
+pub mod backup;
 pub mod client;
 pub mod conditions;
 pub mod config;

@@ -12,7 +12,7 @@ use crate::config::{self, Config, Mode};
 use crate::input::{self, Listener};
 use crate::live::{self, Failure};
 use crate::service::{Clients, Writer, bind, read_line, try_lock};
-use crate::{integration, kwin, paths};
+use crate::{backup, integration, kwin, paths};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{self, BufReader, Write};
@@ -49,12 +49,39 @@ enum Msg {
     Terminate,
 }
 
+/// Takes the lock of the service; `None` while another process holds it.
+fn lock() -> io::Result<Option<std::fs::File>> {
+    let dir = paths::runtime_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    try_lock(&dir.join(LOCK_NAME))
+}
+
+/// Answers `backup.export` or `backup.import` without a running service,
+/// which cannot start meanwhile.
+pub fn backup_offline(method: &str, params: &Value) -> io::Result<Value> {
+    let Some(_lock) = lock()? else {
+        return Err(io::Error::other(
+            "the service is starting or stopping; try again in a moment",
+        ));
+    };
+    let failed = |f: Failure| io::Error::other(f.message);
+    let cfg = Config::load();
+    if method == "backup.export" {
+        return backup::export(&cfg, params).map_err(failed);
+    }
+    let (cfg, result) = backup::import(&cfg, params).map_err(failed)?;
+    cfg.save()
+        .map_err(|e| io::Error::other(format!("backup.write-failed: {e}")))?;
+    if let Err(e) = integration::refresh(&cfg) {
+        eprintln!("desktop integration: {e}");
+    }
+    Ok(result)
+}
+
 /// Runs the service until it is terminated. Returns `Ok(false)` if another
 /// instance is already running.
 pub fn run() -> io::Result<bool> {
-    let dir = paths::runtime_dir()?;
-    std::fs::create_dir_all(&dir)?;
-    let Some(lock) = try_lock(&dir.join(LOCK_NAME))? else {
+    let Some(lock) = lock()? else {
         return Ok(false);
     };
     let socket = socket_path()?;
@@ -649,6 +676,19 @@ impl Service {
                 let cfg = self.cfg.merged(params)?;
                 self.set_config(cfg)?;
                 Ok(json!(self.cfg))
+            }
+            "backup.describe" => Ok(backup::describe(
+                params.get("locale").and_then(Value::as_str).unwrap_or("en"),
+            )),
+            "backup.export" => backup::export(&self.cfg, &params),
+            "backup.import" => {
+                let (cfg, result) = backup::import(&self.cfg, &params)?;
+                // Saved and announced even without a change, so that the file
+                // exists after a restore.
+                cfg.save()
+                    .map_err(|e| format!("backup.write-failed: {e}"))?;
+                self.apply_config(cfg, None);
+                Ok(result)
             }
             "streams" => Ok(self.stream_list()),
             "windows" => Ok(self.window_list()),
