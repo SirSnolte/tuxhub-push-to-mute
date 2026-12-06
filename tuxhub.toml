@@ -9,7 +9,7 @@
 
 id = "push-to-mute"
 name = "Push-to-Mute"
-version = "0.4.0"
+version = "0.5.0"
 description = "Mutes Discord, TeamSpeak and other voice chats while you talk in game with push-to-talk."
 icon = "assets/icon.svg"
 
@@ -25,6 +25,10 @@ args = ["daemon"]
 [uninstall]
 command = "tuxhub-push-to-mute"
 args = ["uninstall"]
+
+# tuxhub 0.15.0 and newer back up the settings through the service.
+[backup]
+mode = "live"
 
 [[actions]]
 id = "toggle"

@@ -100,6 +100,8 @@ tuxhub-push-to-mute only cs2 focused:eldenring.exe  # only in these applications
 tuxhub-push-to-mute only            # active everywhere again
 tuxhub-push-to-mute windows         # open windows (KDE Plasma)
 tuxhub-push-to-mute disable         # pause; enable resumes
+tuxhub-push-to-mute backup export ~/ptm-backup  # save to a new folder
+tuxhub-push-to-mute backup import ~/ptm-backup  # restore from it
 ```
 
 Key names follow the Linux input subsystem: `BTN_SIDE` and `BTN_EXTRA` are
@@ -109,6 +111,15 @@ the side buttons of most mice, `KEY_V` is the V key.
 foreground, against the window class): `cs2` or `running:cs2` applies while
 such a process runs, `focused:cs2` while its window is in the foreground.
 For Proton games, use the name of the `.exe`.
+
+### Backup
+
+tuxhub 0.15.0 and newer include Push-to-Mute in their backups. The `backup`
+commands above do the same without tuxhub. Add `--groups settings` (keys,
+mode, release delay, start at login) or `--groups apps` (applications to mute
+and where muting is active) to save or restore only that part; the rest stays
+as it is. The folder has to be accessible only to you (mode 0700), which is
+how `export` creates it.
 
 ## How it works
 
