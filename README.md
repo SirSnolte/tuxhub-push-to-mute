@@ -1,11 +1,29 @@
-<p align="center">
-  <img src="assets/icon.svg" width="96" height="96" alt="Push-to-Mute icon">
-</p>
-
-<h1 align="center">Push-to-Mute</h1>
+<h1 align="center">
+  <img src="assets/readme/hero.svg" alt="Push-to-Mute" width="100%">
+</h1>
 
 <p align="center">
   Talk in game without being heard in Discord, TeamSpeak or Mumble.
+</p>
+
+<p align="center">
+  <a href="https://github.com/SirSnolte/tuxhub-push-to-mute/releases/latest"><img src="https://img.shields.io/github/v/release/SirSnolte/tuxhub-push-to-mute?style=for-the-badge&color=36a466&labelColor=15181d&label=release" alt="Latest release"></a>
+  <a href="https://github.com/SirSnolte/tuxhub-push-to-mute/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/SirSnolte/tuxhub-push-to-mute/ci.yml?style=for-the-badge&labelColor=15181d&label=tests" alt="Test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/SirSnolte/tuxhub-push-to-mute?style=for-the-badge&color=36a466&labelColor=15181d" alt="License: MIT"></a>
+  <br>
+  <img src="https://img.shields.io/badge/Linux-supported-5fd08e?style=flat-square&logo=linux&logoColor=white&labelColor=15181d" alt="Linux supported">
+  <a href="https://github.com/SirSnolte/tuxhub"><img src="https://img.shields.io/badge/Part%20of-tuxhub-5fd08e?style=flat-square&labelColor=15181d" alt="Part of tuxhub"></a>
+</p>
+
+<p align="center">
+  <b><a href="#installation">Installation</a></b> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#building">Building</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/window.png" alt="The Push-to-Mute window" width="640">
 </p>
 
 Many games have their own voice chat with push-to-talk. While you hold that
