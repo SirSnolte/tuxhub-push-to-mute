@@ -89,12 +89,22 @@ tuxhub-push-to-mute uninstall           # keeps the settings
 tuxhub-push-to-mute uninstall --purge   # also removes the settings
 ```
 
+If the access to the push-to-talk key was set up (see below), `uninstall`
+asks for your password once more to remove the helper and the polkit policy
+that the setup wrote. The udev rule stays.
+
 ### Requirements
 
 - PipeWire with WirePlumber (the default on current distributions)
 - Read access to input devices, to detect the push-to-talk key. Members of the
   `input` group have it. Otherwise the interface offers to set it up once
-  with a udev rule, which asks for your password.
+  with a udev rule, which asks for your password. The interface says what
+  the password is for before the system asks. The setup also installs a
+  small helper (`/usr/local/libexec/tuxhub-push-to-mute/helper`) and a
+  polkit policy (`/usr/share/polkit-1/actions/io.github.sirsnolte.tuxhub.push-to-mute.policy`),
+  so that any later password dialog reads "Allow Push-to-Mute to read your
+  push-to-talk key" instead of a raw command. The helper can only install
+  the udev rule and remove itself; it takes no paths or other input.
 
 ## Usage
 

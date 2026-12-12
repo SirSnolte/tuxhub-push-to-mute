@@ -4,7 +4,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 use tuxhub_push_to_mute::config::{Mode, parse_conditions, parse_key};
-use tuxhub_push_to_mute::{backup, client, daemon, integration, window};
+use tuxhub_push_to_mute::{admin, backup, client, daemon, integration, window};
 
 /// Mutes voice chat applications such as Discord, TeamSpeak or Mumble while
 /// an in-game push-to-talk key is held. Without a command, the window opens.
@@ -191,9 +191,41 @@ fn run(cmd: Command) -> io::Result<()> {
             for path in integration::uninstall(purge)? {
                 println!("Removed {}", path.display());
             }
-            Ok(())
+            remove_system_files()
         }
     }
+}
+
+/// Removes the helper and the polkit policy that the setup of the input
+/// access wrote, which needs the administrator password once more.
+fn remove_system_files() -> io::Result<()> {
+    let installed: Vec<&str> = [admin::HELPER_PATH, admin::POLICY_PATH]
+        .into_iter()
+        .filter(|p| std::path::Path::new(p).exists())
+        .collect();
+    // The helper removes both; without it there is nothing to run.
+    if !std::path::Path::new(admin::HELPER_PATH).exists() {
+        return Ok(());
+    }
+    eprintln!(
+        "Your system will ask for your password to remove the system files of Push-to-Mute \
+         ({} and {}).",
+        admin::HELPER_PATH,
+        admin::POLICY_PATH
+    );
+    match admin::remove_system_files()? {
+        admin::Outcome::Done => {
+            for path in installed {
+                println!("Removed {path}");
+            }
+        }
+        admin::Outcome::Cancelled => println!(
+            "Kept {} and {}: the password dialog was cancelled.",
+            admin::HELPER_PATH,
+            admin::POLICY_PATH
+        ),
+    }
+    Ok(())
 }
 
 /// Goes through the running service, so that it uses the restored settings

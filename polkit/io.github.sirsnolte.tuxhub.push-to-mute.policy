@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Written by tuxhub-push-to-mute when it sets up access to the
+     push-to-talk key, removed again by `tuxhub-push-to-mute uninstall`.
+     It gives the password dialogs of Push-to-Mute a clear text. -->
+<policyconfig>
+  <vendor>tuxhub</vendor>
+  <vendor_url>https://github.com/SirSnolte/tuxhub-push-to-mute</vendor_url>
+  <icon_name>audio-input-microphone</icon_name>
+
+  <action id="io.github.sirsnolte.tuxhub.push-to-mute.input-access">
+    <description>Let Push-to-Mute read the push-to-talk key</description>
+    <description xml:lang="de">Push-to-Mute die Push-to-Talk-Taste lesen lassen</description>
+    <message>Allow Push-to-Mute to read your push-to-talk key</message>
+    <message xml:lang="de">Push-to-Mute erlauben, deine Push-to-Talk-Taste zu lesen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/tuxhub-push-to-mute/helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">input-access</annotate>
+  </action>
+
+  <action id="io.github.sirsnolte.tuxhub.push-to-mute.remove">
+    <description>Remove the system files of Push-to-Mute</description>
+    <description xml:lang="de">Systemdateien von Push-to-Mute entfernen</description>
+    <message>Remove the system files of Push-to-Mute</message>
+    <message xml:lang="de">Systemdateien von Push-to-Mute entfernen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/tuxhub-push-to-mute/helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+</policyconfig>

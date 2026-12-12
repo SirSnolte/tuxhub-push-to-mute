@@ -4,6 +4,24 @@ All notable changes are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-12
+
+### Changed
+
+- Password dialogs say what they are for. Setting up the access to the
+  push-to-talk key runs a fixed helper through its own polkit action, so the
+  dialog reads "Allow Push-to-Mute to read your push-to-talk key" instead of
+  a raw `sh -c` command. The first setup installs the helper
+  (`/usr/local/libexec/tuxhub-push-to-mute/helper`) and the policy
+  (`/usr/share/polkit-1/actions/io.github.sirsnolte.tuxhub.push-to-mute.policy`);
+  until then the dialog shows the system's default text.
+- Before the system asks, the page shows what the password is for, in its
+  own window and inside tuxhub.
+- Closing the password dialog is no longer reported as a failed setup; the
+  page returns to where it was.
+- `uninstall` removes the helper and the policy again, which asks for the
+  password once more.
+
 ## [0.6.0] - 2026-12-12
 
 ### Changed
@@ -96,6 +114,7 @@ First release.
 - Installation without tuxhub, with launcher and login entry. tuxhub detects
   such an installation automatically.
 
+[0.7.0]: https://github.com/SirSnolte/tuxhub-push-to-mute/releases/tag/v0.7.0
 [0.6.0]: https://github.com/SirSnolte/tuxhub-push-to-mute/releases/tag/v0.6.0
 [0.5.0]: https://github.com/SirSnolte/tuxhub-push-to-mute/releases/tag/v0.5.0
 [0.4.0]: https://github.com/SirSnolte/tuxhub-push-to-mute/releases/tag/v0.4.0

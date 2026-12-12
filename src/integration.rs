@@ -8,9 +8,8 @@
 
 use crate::config::{APP_DIR, Config};
 use crate::{client, paths};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 /// Name shown in window titles and messages.
 pub const DISPLAY_NAME: &str = "Push-to-Mute";
@@ -279,35 +278,6 @@ pub fn uninstall(purge: bool) -> io::Result<Vec<PathBuf>> {
         }
     }
     Ok(removed)
-}
-
-/// udev rule that gives the user at the local seat read access to input
-/// devices, as members of the `input` group have.
-pub const UDEV_RULE_PATH: &str = "/etc/udev/rules.d/60-tuxhub-input.rules";
-pub const UDEV_RULE: &str = "SUBSYSTEM==\"input\", KERNEL==\"event*\", TAG+=\"uaccess\"\n";
-
-/// Installs the udev rule with `pkexec`, which asks for the password in a
-/// graphical dialog. The rule is passed on standard input, not interpolated
-/// into the shell command.
-pub fn setup_input_access() -> io::Result<()> {
-    let script = format!(
-        "cat > {UDEV_RULE_PATH} && udevadm control --reload-rules && \
-         udevadm trigger --subsystem-match=input --action=change"
-    );
-    let mut child = Command::new("pkexec")
-        .args(["sh", "-c", &script])
-        .stdin(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .expect("stdin is piped")
-        .write_all(UDEV_RULE.as_bytes())?;
-    if child.wait()?.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other("the setup was cancelled or failed"))
-    }
 }
 
 #[cfg(test)]

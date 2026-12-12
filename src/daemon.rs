@@ -710,12 +710,19 @@ impl Service {
                         self.clients.clone(),
                         self.cfg.key_codes(),
                     );
+                    // Tells every view that the password dialog is about to open,
+                    // so they can say what it is for.
+                    clients.notify("setup", json!({ "asking": true }));
                     std::thread::spawn(move || {
-                        let result = integration::setup_input_access();
+                        let result = crate::admin::setup_input_access();
                         listener.set_keys(keys);
+                        let (cancelled, error) = match result {
+                            Ok(outcome) => (outcome == crate::admin::Outcome::Cancelled, None),
+                            Err(e) => (false, Some(e.to_string())),
+                        };
                         clients.notify(
                             "setup",
-                            json!({ "error": result.err().map(|e| e.to_string()) }),
+                            json!({ "asking": false, "cancelled": cancelled, "error": error }),
                         );
                     });
                     return Ok(json!(true));

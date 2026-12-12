@@ -29,6 +29,7 @@ const STRINGS = {
     "problem.setup": "Set up access",
     "problem.devices": "No connected device has the selected keys.",
     "problem.setupFailed": "Setup failed: {error}",
+    "setup.asking": "Your system will ask for your password to let Push-to-Mute read your push-to-talk key.",
     "tab.label": "Sections",
     "tab.main": "Push-to-Mute",
     "tab.only": "Conditions",
@@ -112,6 +113,7 @@ const STRINGS = {
     "problem.setup": "Zugriff einrichten",
     "problem.devices": "Kein angeschlossenes Gerät hat die gewählten Tasten.",
     "problem.setupFailed": "Einrichtung fehlgeschlagen: {error}",
+    "setup.asking": "Gleich fragt dein System nach deinem Passwort, damit Push-to-Mute deine Push-to-Talk-Taste lesen kann.",
     "tab.label": "Bereiche",
     "tab.main": "Push-to-Mute",
     "tab.only": "Bedingungen",
@@ -198,6 +200,8 @@ let config = null;
 let streams = [];
 let windows = [];
 let setupError = null;
+// True while the password dialog of the setup is open.
+let setupAsking = false;
 
 function t(key, vars = {}) {
   let s = STRINGS[locale][key] ?? STRINGS.en[key] ?? key;
@@ -290,9 +294,10 @@ function renderStatus() {
   if (setupError) problem = t("problem.setupFailed", { error: setupError });
   else if (state === "no-access") problem = t("problem.no-access");
   else if (state === "active" && status.devices === 0) problem = t("problem.devices");
-  $("problem").classList.toggle("hidden", !problem);
+  $("problem").classList.toggle("hidden", !problem || setupAsking);
   $("problem-text").textContent = problem ?? "";
   $("setup").classList.toggle("hidden", state !== "no-access" && !setupError);
+  $("asking").classList.toggle("hidden", !setupAsking);
 
   const learning = !!status.learning;
   $("capture").classList.toggle("hidden", !learning);
@@ -508,9 +513,14 @@ $("learn-cancel").addEventListener("click", () => tuxhub.call("learn.cancel").ca
 
 $("setup").addEventListener("click", async () => {
   setupError = null;
+  // Say what the password is for before the system dialog appears.
+  setupAsking = true;
+  renderStatus();
   try {
     await tuxhub.action("setup");
   } catch (e) {
+    setupAsking = false;
+    renderStatus();
     showError(e);
   }
 });
@@ -539,8 +549,10 @@ tuxhub.on("learned", ({ key }) => {
   if (key && config && !config.keys.includes(key)) update({ keys: [...config.keys, key] });
   else renderStatus();
 });
-tuxhub.on("setup", ({ error }) => {
-  setupError = error;
+tuxhub.on("setup", ({ asking, error }) => {
+  setupAsking = !!asking;
+  // A cancelled dialog is no error: the view returns to where it was.
+  setupError = error ?? null;
   renderStatus();
 });
 function applyTheme(dark) {
