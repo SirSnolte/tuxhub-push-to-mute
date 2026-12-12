@@ -29,6 +29,7 @@ const STRINGS = {
     "problem.setup": "Set up access",
     "problem.devices": "No connected device has the selected keys.",
     "problem.setupFailed": "Setup failed: {error}",
+    "tab.label": "Sections",
     "tab.main": "Push-to-Mute",
     "tab.only": "Conditions",
     "tab.options": "Options",
@@ -111,6 +112,7 @@ const STRINGS = {
     "problem.setup": "Zugriff einrichten",
     "problem.devices": "Kein angeschlossenes Gerät hat die gewählten Tasten.",
     "problem.setupFailed": "Einrichtung fehlgeschlagen: {error}",
+    "tab.label": "Bereiche",
     "tab.main": "Push-to-Mute",
     "tab.only": "Bedingungen",
     "tab.options": "Optionen",
@@ -578,6 +580,12 @@ async function load() {
   }
   render();
 }
+
+// The tabs in the top bar switch the sections of the page.
+$("tabs").addEventListener("wa-tab-show", (e) => {
+  for (const s of document.querySelectorAll("main > section")) s.hidden = s.dataset.section !== e.detail.name;
+  document.querySelector(".content").scrollTop = 0;
+});
 
 if (tuxhub.standalone) document.documentElement.dataset.standalone = "";
 applyTheme(matchMedia("(prefers-color-scheme: dark)").matches);
