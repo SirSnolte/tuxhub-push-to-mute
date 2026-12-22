@@ -10,56 +10,35 @@ use crate::audio::{self, Stream};
 use crate::conditions::{self, ProcNames, Snapshot};
 use crate::config::{self, Config, Mode};
 use crate::input::{self, Listener};
-use crate::live::{self, Failure};
-use crate::service::{Clients, Writer, bind, read_line, try_lock};
-use crate::{backup, integration, kwin, paths};
+use crate::live;
+use crate::{TOOL, backup, kwin};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::io::{self, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
+use tuxhub_tool_kit::Failure;
+use tuxhub_tool_kit::backup::describe;
+use tuxhub_tool_kit::service::{Clients, Event, Request, bind, serve};
 
-const LOCK_NAME: &str = "tuxhub-push-to-mute.lock";
 const LEARN_TIMEOUT: Duration = Duration::from_secs(15);
 const EXE_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
-
-pub fn socket_path() -> io::Result<PathBuf> {
-    Ok(paths::runtime_dir()?
-        .join("tuxhub")
-        .join(format!("{}.sock", live::TOOL_ID)))
-}
 
 enum Msg {
     Input(input::Event),
     Audio(audio::Event),
     /// Windows reported by KWin, `None` once KWin is gone.
     Windows(Option<Snapshot>),
-    Request {
-        /// Connection the request came from.
-        client: u64,
-        method: String,
-        params: Value,
-        reply: Sender<Result<Value, Failure>>,
-    },
+    Request(Request),
     Terminate,
-}
-
-/// Takes the lock of the service; `None` while another process holds it.
-fn lock() -> io::Result<Option<std::fs::File>> {
-    let dir = paths::runtime_dir()?;
-    std::fs::create_dir_all(&dir)?;
-    try_lock(&dir.join(LOCK_NAME))
 }
 
 /// Answers `backup.export` or `backup.import` without a running service,
 /// which cannot start meanwhile.
 pub fn backup_offline(method: &str, params: &Value) -> io::Result<Value> {
-    let Some(_lock) = lock()? else {
+    let Some(_lock) = TOOL.lock()? else {
         return Err(io::Error::other(
             "the service is starting or stopping; try again in a moment",
         ));
@@ -72,7 +51,7 @@ pub fn backup_offline(method: &str, params: &Value) -> io::Result<Value> {
     let (cfg, result) = backup::import(&cfg, params).map_err(failed)?;
     cfg.save()
         .map_err(|e| io::Error::other(format!("backup.write-failed: {e}")))?;
-    if let Err(e) = integration::refresh(&cfg) {
+    if let Err(e) = TOOL.refresh(cfg.start_at_login) {
         eprintln!("desktop integration: {e}");
     }
     Ok(result)
@@ -81,10 +60,10 @@ pub fn backup_offline(method: &str, params: &Value) -> io::Result<Value> {
 /// Runs the service until it is terminated. Returns `Ok(false)` if another
 /// instance is already running.
 pub fn run() -> io::Result<bool> {
-    let Some(lock) = lock()? else {
+    let Some(lock) = TOOL.lock()? else {
         return Ok(false);
     };
-    let socket = socket_path()?;
+    let socket = TOOL.socket_path()?;
     let server = bind(&socket)?;
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -97,7 +76,7 @@ pub fn run() -> io::Result<bool> {
     }
 
     let cfg = Config::load();
-    if let Err(e) = integration::refresh(&cfg) {
+    if let Err(e) = TOOL.refresh(cfg.start_at_login) {
         eprintln!("desktop integration: {e}");
     }
     let listener = {
@@ -119,12 +98,10 @@ pub fn run() -> io::Result<bool> {
         });
     }
     let clients = Clients::default();
-    {
-        let clients = clients.clone();
-        std::thread::Builder::new()
-            .name("accept".into())
-            .spawn(move || accept(server, clients, tx))?;
-    }
+    serve(server, clients.clone(), move |e| match e {
+        Event::Request(r) => tx.send(Msg::Request(r)).is_ok(),
+        Event::Left => true,
+    })?;
 
     let mut service = Service::new(cfg, listener, clients, PathBuf::from(conditions::PROC));
     let restart = service.run(rx);
@@ -146,80 +123,6 @@ fn exec_self(path: Option<&PathBuf>) {
     if let Some(exe) = path {
         let err = std::process::Command::new(exe).arg("daemon").exec();
         eprintln!("could not restart after an update: {err}");
-    }
-}
-
-fn accept(server: UnixListener, clients: Clients, tx: Sender<Msg>) {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    for stream in server.incoming() {
-        let Ok(stream) = stream else { continue };
-        let (Ok(read), true) = (
-            stream.try_clone(),
-            stream
-                .set_write_timeout(Some(Duration::from_secs(1)))
-                .is_ok(),
-        ) else {
-            continue;
-        };
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let writer: Writer = Arc::new(Mutex::new(stream));
-        clients.add(id, writer.clone());
-        let (clients, tx) = (clients.clone(), tx.clone());
-        let _ = std::thread::Builder::new()
-            .name(format!("client-{id}"))
-            .spawn(move || {
-                serve_client(id, read, &writer, &tx);
-                clients.remove(id);
-                // Wakes up a client that is still blocked on its socket.
-                let _ = writer.lock().unwrap().shutdown(std::net::Shutdown::Both);
-            });
-    }
-}
-
-/// Answers the requests of one connection. A line that is too long or not a
-/// JSON object closes it.
-fn serve_client(client: u64, read: UnixStream, writer: &Writer, tx: &Sender<Msg>) {
-    let mut reader = BufReader::new(read);
-    let mut buf = Vec::new();
-    while read_line(&mut reader, &mut buf).is_some() {
-        let Ok(msg @ Value::Object(_)) = serde_json::from_slice::<Value>(&buf) else {
-            break;
-        };
-        let id = msg.get("id").cloned();
-        let method = msg
-            .get("method")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let params = msg.get("params").cloned().unwrap_or(Value::Null);
-        let (rtx, rrx) = std::sync::mpsc::channel();
-        if tx
-            .send(Msg::Request {
-                client,
-                method,
-                params,
-                reply: rtx,
-            })
-            .is_err()
-        {
-            break;
-        }
-        let result = rrx
-            .recv_timeout(Duration::from_secs(4))
-            .unwrap_or_else(|_| Err("the service did not respond".into()));
-        if let Some(id) = id {
-            let reply = match result {
-                Ok(r) => json!({ "id": id, "result": r }),
-                Err(Failure {
-                    message,
-                    field: Some(field),
-                }) => json!({ "id": id, "error": { "message": message, "field": field } }),
-                Err(e) => json!({ "id": id, "error": { "message": e.message } }),
-            };
-            if writeln!(writer.lock().unwrap(), "{reply}").is_err() {
-                break;
-            }
-        }
     }
 }
 
@@ -313,12 +216,12 @@ impl Service {
             .unwrap();
             match rx.recv_timeout(next.saturating_duration_since(now)) {
                 Ok(Msg::Terminate) | Err(RecvTimeoutError::Disconnected) => return false,
-                Ok(Msg::Request {
+                Ok(Msg::Request(Request {
                     client,
                     method,
                     params,
                     reply,
-                }) => {
+                })) => {
                     if method == "quit" {
                         let _ = reply.send(Ok(json!(true)));
                         return false;
@@ -642,7 +545,7 @@ impl Service {
             self.listener.set_keys(self.cfg.key_codes());
         }
         if old.start_at_login != self.cfg.start_at_login
-            && let Err(e) = integration::refresh(&self.cfg)
+            && let Err(e) = TOOL.refresh(self.cfg.start_at_login)
         {
             eprintln!("desktop integration: {e}");
         }
@@ -660,7 +563,7 @@ impl Service {
 
     fn request(&mut self, client: u64, method: &str, params: Value) -> Result<Value, Failure> {
         match method {
-            "hello" => live::hello(&params),
+            "hello" => TOOL.hello(&params),
             "schema" => Ok(live::schema(
                 params.get("locale").and_then(Value::as_str).unwrap_or("en"),
             )),
@@ -677,7 +580,8 @@ impl Service {
                 self.set_config(cfg)?;
                 Ok(json!(self.cfg))
             }
-            "backup.describe" => Ok(backup::describe(
+            "backup.describe" => Ok(describe(
+                &backup::GROUPS,
                 params.get("locale").and_then(Value::as_str).unwrap_or("en"),
             )),
             "backup.export" => backup::export(&self.cfg, &params),

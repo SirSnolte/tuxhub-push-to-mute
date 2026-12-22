@@ -7,8 +7,6 @@ use std::io;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-pub const APP_DIR: &str = "tuxhub-push-to-mute";
-
 const MAX_KEYS: usize = 8;
 const MAX_APPS: usize = 32;
 const MAX_APP_LEN: usize = 64;
@@ -87,9 +85,7 @@ impl Default for Config {
 
 impl Config {
     pub fn path() -> io::Result<PathBuf> {
-        Ok(crate::paths::config_home()?
-            .join(APP_DIR)
-            .join("config.json"))
+        Ok(crate::TOOL.config_dir()?.join("config.json"))
     }
 
     /// Loads the configuration. A missing or unreadable file yields the defaults.

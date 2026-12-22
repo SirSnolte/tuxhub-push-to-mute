@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::time::Duration;
-use tuxhub_push_to_mute::config::{Mode, parse_conditions, parse_key};
-use tuxhub_push_to_mute::{admin, backup, client, daemon, integration, window};
+use tuxhub_push_to_mute::config::{Config, Mode, parse_conditions, parse_key};
+use tuxhub_push_to_mute::{TOOL, admin, daemon};
 
 /// Mutes voice chat applications such as Discord, TeamSpeak or Mumble while
 /// an in-game push-to-talk key is held. Without a command, the window opens.
@@ -91,7 +91,7 @@ enum BackupAction {
 fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
-        None => window::run(),
+        None => TOOL.run_window(),
         Some(cmd) => run(cmd),
     };
     if let Err(e) = result {
@@ -108,9 +108,9 @@ fn run(cmd: Command) -> io::Result<()> {
             }
             Ok(())
         }
-        Command::Status => print_status(&client::request("status", Value::Null)?),
+        Command::Status => print_status(&TOOL.request("status", Value::Null)?),
         Command::Streams => {
-            let list = client::request("streams", Value::Null)?;
+            let list = TOOL.request("streams", Value::Null)?;
             let list = list.as_array().cloned().unwrap_or_default();
             if list.is_empty() {
                 println!("No application is recording from a microphone.");
@@ -152,8 +152,8 @@ fn run(cmd: Command) -> io::Result<()> {
             set(json!({ "only_when": conditions }))
         }
         Command::Windows => {
-            let status = client::request("status", Value::Null)?;
-            let list = client::request("windows", Value::Null)?;
+            let status = TOOL.request("status", Value::Null)?;
+            let list = TOOL.request("windows", Value::Null)?;
             let list = list.as_array().cloned().unwrap_or_default();
             if status["focus_available"] != json!(true) {
                 println!("Open windows are only detected on KDE Plasma.");
@@ -181,14 +181,16 @@ fn run(cmd: Command) -> io::Result<()> {
         Command::Disable => set(json!({ "enabled": false })),
         Command::Backup { action } => run_backup(action),
         Command::Install { force } => {
-            let dir = integration::install(force)?;
+            let dir = TOOL.install(force)?;
+            TOOL.refresh_at(&dir, Config::load().start_at_login)?;
+            TOOL.start_service_in(&dir)?;
             println!("Installed to {}.", dir.display());
             println!("Push-to-Mute is in the application menu and starts at login.");
             println!("tuxhub detects this installation automatically.");
             Ok(())
         }
         Command::Uninstall { purge } => {
-            for path in integration::uninstall(purge)? {
+            for path in TOOL.uninstall(purge, &[])? {
                 println!("Removed {}", path.display());
             }
             remove_system_files()
@@ -228,43 +230,21 @@ fn remove_system_files() -> io::Result<()> {
     Ok(())
 }
 
-/// Goes through the running service, so that it uses the restored settings
-/// at once, and works on the files directly if none runs.
 fn run_backup(action: BackupAction) -> io::Result<()> {
     let (method, dir, groups) = match action {
         BackupAction::Export { dir, groups } => ("backup.export", dir, groups),
         BackupAction::Import { dir, groups } => ("backup.import", dir, groups),
     };
-    let dir = std::path::absolute(dir)?;
-    if method == "backup.export" && !dir.exists() {
-        backup::create_private_dir(&dir)?;
-    }
-    let params = json!({ "dir": dir, "groups": groups });
-    let result = match client::connect() {
-        Ok(stream) => client::request_on(&stream, method, params)?,
-        Err(_) => daemon::backup_offline(method, &params)?,
-    };
-    if method == "backup.export" {
-        println!("Exported to {}.", dir.display());
-    } else {
-        let applied: Vec<&str> = result["applied"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        println!("Restored: {}", applied.join(", "));
-    }
-    Ok(())
+    TOOL.backup_command(method, &dir, groups, daemon::backup_offline)
 }
 
 fn set(patch: Value) -> io::Result<()> {
-    client::request("config.set", patch)?;
-    print_status(&client::request("status", Value::Null)?)
+    TOOL.request("config.set", patch)?;
+    print_status(&TOOL.request("status", Value::Null)?)
 }
 
 fn print_status(s: &Value) -> io::Result<()> {
-    let cfg = client::request("config.get", Value::Null)?;
+    let cfg = TOOL.request("config.get", Value::Null)?;
     let list = |v: &Value| {
         v.as_array()
             .map(|a| {
@@ -319,8 +299,8 @@ fn print_status(s: &Value) -> io::Result<()> {
 }
 
 fn learn() -> io::Result<()> {
-    let stream = client::connect_or_start()?;
-    client::request_on(&stream, "learn.start", Value::Null)?;
+    let stream = TOOL.connect_or_start()?;
+    tuxhub_tool_kit::request_on(&stream, "learn.start", Value::Null)?;
     eprintln!("Press the push-to-talk key (Esc cancels) ...");
     stream.set_read_timeout(Some(Duration::from_secs(20)))?;
     for line in BufReader::new(&stream).lines() {
@@ -332,12 +312,12 @@ fn learn() -> io::Result<()> {
             eprintln!("Cancelled.");
             return Ok(());
         };
-        let cfg = client::request_on(&stream, "config.get", Value::Null)?;
+        let cfg = tuxhub_tool_kit::request_on(&stream, "config.get", Value::Null)?;
         let mut keys: Vec<Value> = cfg["keys"].as_array().cloned().unwrap_or_default();
         if !keys.contains(&json!(key)) {
             keys.push(json!(key));
         }
-        client::request_on(&stream, "config.set", json!({ "keys": keys }))?;
+        tuxhub_tool_kit::request_on(&stream, "config.set", json!({ "keys": keys }))?;
         let mut out = io::stdout();
         writeln!(out, "Added {key}.")?;
         return Ok(());

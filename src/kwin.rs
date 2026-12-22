@@ -6,7 +6,6 @@
 //! loaded again; when the service ends, it is unloaded.
 
 use crate::conditions::Snapshot;
-use crate::paths;
 use futures_core::Stream;
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -125,7 +124,7 @@ async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
 }
 
 fn script_path() -> io::Result<PathBuf> {
-    Ok(paths::runtime_dir()?.join(SCRIPT_FILE))
+    Ok(crate::TOOL.runtime_dir()?.join(SCRIPT_FILE))
 }
 
 /// Writes the script to a new file that only this user can read.

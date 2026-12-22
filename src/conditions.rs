@@ -5,8 +5,8 @@
 //! their contents are only compared, reads are limited in size, and window
 //! titles are never part of them.
 
+use crate::TOOL;
 use crate::config::{Condition, When};
-use crate::integration::{APP_ID, EXE_NAME};
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;
@@ -154,7 +154,7 @@ impl Window {
         let exe = self.process.as_ref().map(|p| p.exe.as_str()).unwrap_or("");
         [self.class.as_str(), &self.desktop, exe]
             .iter()
-            .any(|f| f.eq_ignore_ascii_case(APP_ID) || f.eq_ignore_ascii_case(EXE_NAME))
+            .any(|f| f.eq_ignore_ascii_case(TOOL.app_id) || f.eq_ignore_ascii_case(TOOL.exe))
     }
 }
 
