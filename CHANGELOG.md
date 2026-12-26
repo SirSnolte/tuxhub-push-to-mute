@@ -15,6 +15,11 @@ All notable changes are documented in this file. The format follows
 
 - Updated crates with known vulnerabilities. The build uses GitHub Actions
   pinned to commits.
+- The setup of the access to input devices says that it opens keyboard and
+  mouse input to every program you run, not only to Push-to-Mute.
+- `uninstall` also removes the udev rule of that setup.
+- `streams`, `windows` and `status` replace control characters in the names
+  of other programs.
 
 ## [0.7.0] - 2026-12-12
 

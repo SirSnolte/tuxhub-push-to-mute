@@ -10,10 +10,10 @@
   <icon_name>audio-input-microphone</icon_name>
 
   <action id="io.github.sirsnolte.tuxhub.push-to-mute.input-access">
-    <description>Let Push-to-Mute read the push-to-talk key</description>
-    <description xml:lang="de">Push-to-Mute die Push-to-Talk-Taste lesen lassen</description>
-    <message>Allow Push-to-Mute to read your push-to-talk key</message>
-    <message xml:lang="de">Push-to-Mute erlauben, deine Push-to-Talk-Taste zu lesen</message>
+    <description>Open keyboard and mouse input for Push-to-Mute</description>
+    <description xml:lang="de">Tastatur- und Mauseingaben für Push-to-Mute freigeben</description>
+    <message>Allow your programs to read keyboard and mouse input, so that Push-to-Mute can detect your push-to-talk key</message>
+    <message xml:lang="de">Deinen Programmen erlauben, Tastatur- und Mauseingaben zu lesen, damit Push-to-Mute deine Push-to-Talk-Taste erkennt</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

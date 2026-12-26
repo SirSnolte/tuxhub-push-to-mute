@@ -5,7 +5,7 @@
 //! dialog. The tool is installed per user without a package, so the first
 //! setup writes the helper and the policy along with the udev rule; until
 //! then the dialog shows polkit's default text, and the app explains it
-//! beforehand. `uninstall` removes both again.
+//! beforehand. `uninstall` removes all three again.
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -18,8 +18,9 @@ pub const POLICY_PATH: &str =
 pub const ACTION_INPUT_ACCESS: &str = "io.github.sirsnolte.tuxhub.push-to-mute.input-access";
 pub const ACTION_REMOVE: &str = "io.github.sirsnolte.tuxhub.push-to-mute.remove";
 
-/// udev rule that the helper installs: it gives the user at the local seat
-/// read access to input devices, as members of the `input` group have.
+/// udev rule that the helper installs: it opens the input devices to every
+/// program of the user at the local seat, like membership in the `input`
+/// group. The interface and the dialog say so.
 pub const UDEV_RULE_PATH: &str = "/etc/udev/rules.d/60-tuxhub-input.rules";
 pub const UDEV_RULE: &str = "SUBSYSTEM==\"input\", KERNEL==\"event*\", TAG+=\"uaccess\"\n";
 
@@ -33,9 +34,18 @@ const HELPER_TEMPLATE: &str = include_str!("../polkit/helper.sh");
 /// Writes the helper from standard input and runs it. Used while the helper
 /// or the policy is missing or outdated. A fixed script: nothing from the
 /// caller is put into it.
-const BOOTSTRAP: &str = "set -eu; umask 022; d=/usr/local/libexec/tuxhub-push-to-mute; \
-     mkdir -p \"$d\"; cat >\"$d/helper.new\"; chmod 0755 \"$d/helper.new\"; \
-     mv -f \"$d/helper.new\" \"$d/helper\"; exec \"$d/helper\" input-access";
+macro_rules! bootstrap {
+    ($task:literal) => {
+        concat!(
+            "set -eu; umask 022; d=/usr/local/libexec/tuxhub-push-to-mute; ",
+            "mkdir -p \"$d\"; cat >\"$d/helper.new\"; chmod 0755 \"$d/helper.new\"; ",
+            "mv -f \"$d/helper.new\" \"$d/helper\"; exec \"$d/helper\" ",
+            $task
+        )
+    };
+}
+const BOOTSTRAP: &str = bootstrap!("input-access");
+const BOOTSTRAP_REMOVE: &str = bootstrap!("remove");
 
 /// The helper as it is installed, with the policy it writes.
 pub fn helper_script() -> String {
@@ -96,14 +106,26 @@ fn setup_with(pkexec: &OsStr, route: &Route) -> io::Result<Outcome> {
     }
 }
 
-/// Removes the helper and the policy. The udev rule stays: it only gives
-/// the user at the local seat read access to input devices.
+/// Removes the udev rule, the policy and the helper.
 pub fn remove_system_files() -> io::Result<Outcome> {
-    remove_with(OsStr::new("pkexec"))
+    let route = route(
+        read_installed(HELPER_PATH).as_deref(),
+        read_installed(POLICY_PATH).as_deref(),
+    );
+    remove_with(OsStr::new("pkexec"), &route)
 }
 
-fn remove_with(pkexec: &OsStr) -> io::Result<Outcome> {
-    run(pkexec, &[HELPER_PATH, REMOVE], None)
+/// The helper of an earlier version leaves the udev rule behind, so an
+/// outdated or missing one is replaced first.
+fn remove_with(pkexec: &OsStr, route: &Route) -> io::Result<Outcome> {
+    match route {
+        Route::Helper => run(pkexec, &[HELPER_PATH, REMOVE], None),
+        Route::Bootstrap => run(
+            pkexec,
+            &["/bin/sh", "-c", BOOTSTRAP_REMOVE],
+            Some(helper_script().as_bytes()),
+        ),
+    }
 }
 
 /// Runs pkexec and maps its exit status: 126 and 127 mean that the dialog
@@ -256,7 +278,7 @@ mod tests {
                 Outcome::Cancelled
             );
             assert_eq!(
-                remove_with(fake.exe().as_os_str()).unwrap(),
+                remove_with(fake.exe().as_os_str(), &Route::Helper).unwrap(),
                 Outcome::Cancelled
             );
         }
@@ -278,8 +300,20 @@ mod tests {
     #[test]
     fn removal_runs_the_helper_with_its_own_action() {
         let fake = FakePkexec::new("remove", 0);
-        assert_eq!(remove_with(fake.exe().as_os_str()).unwrap(), Outcome::Done);
+        assert_eq!(
+            remove_with(fake.exe().as_os_str(), &Route::Helper).unwrap(),
+            Outcome::Done
+        );
         assert_eq!(fake.args(), [HELPER_PATH, "remove"]);
+
+        // The helper of an earlier version would keep the udev rule.
+        let fake = FakePkexec::new("remove-outdated", 0);
+        assert_eq!(
+            remove_with(fake.exe().as_os_str(), &Route::Bootstrap).unwrap(),
+            Outcome::Done
+        );
+        assert_eq!(fake.args(), ["/bin/sh", "-c", BOOTSTRAP_REMOVE]);
+        assert_eq!(fake.stdin(), helper_script());
     }
 
     fn sh(args: &[&str], script: &str) -> std::process::Output {
@@ -295,7 +329,7 @@ mod tests {
 
     #[test]
     fn helper_and_bootstrap_are_valid_shell() {
-        for script in [helper_script().as_str(), BOOTSTRAP] {
+        for script in [helper_script().as_str(), BOOTSTRAP, BOOTSTRAP_REMOVE] {
             let out = Command::new("sh")
                 .args(["-n", "-c", script])
                 .output()
@@ -339,6 +373,7 @@ mod tests {
         assert!(helper.contains(&format!("printf '%s\\n' '{}'", UDEV_RULE.trim_end())));
         assert!(BOOTSTRAP.contains(&format!("d={HELPER_DIR};")));
         assert!(BOOTSTRAP.ends_with(&format!("\"$d/helper\" {INPUT_ACCESS}")));
+        assert!(BOOTSTRAP_REMOVE.ends_with(&format!("\"$d/helper\" {REMOVE}")));
     }
 
     #[test]
@@ -383,7 +418,7 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         let rule = root.join(UDEV_RULE_PATH.trim_start_matches('/'));
-        assert_eq!(std::fs::read_to_string(rule).unwrap(), UDEV_RULE);
+        assert_eq!(std::fs::read_to_string(&rule).unwrap(), UDEV_RULE);
         let policy = root.join(POLICY_PATH.trim_start_matches('/'));
         assert_eq!(std::fs::read_to_string(&policy).unwrap(), POLICY);
         assert_eq!(
@@ -391,11 +426,17 @@ mod tests {
             "control --reload-rules\ntrigger --subsystem-match=input --action=change\n"
         );
 
+        std::fs::remove_file(root.join("udevadm.log")).unwrap();
         let out = sh(&[REMOVE], &script);
         assert!(
             out.status.success(),
             "{}",
             String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!rule.exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("udevadm.log")).unwrap(),
+            "control --reload-rules\ntrigger --subsystem-match=input --action=change\n"
         );
         assert!(!policy.exists());
         assert!(!helper.exists());
@@ -476,7 +517,7 @@ mod tests {
             xpath(&format!(
                 "string(//action[@id='{ACTION_INPUT_ACCESS}']/message[not(@xml:lang)])"
             )),
-            "Allow Push-to-Mute to read your push-to-talk key"
+            "Allow your programs to read keyboard and mouse input, so that Push-to-Mute can detect your push-to-talk key"
         );
     }
 }

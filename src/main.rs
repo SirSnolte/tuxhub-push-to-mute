@@ -116,23 +116,7 @@ fn run(cmd: Command) -> io::Result<()> {
                 println!("No application is recording from a microphone.");
             }
             for s in list {
-                let text = |k: &str| {
-                    s.get(k)
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string()
-                };
-                let mark = if s.get("matched") == Some(&json!(true)) {
-                    "muted on key"
-                } else {
-                    ""
-                };
-                println!(
-                    "{:<28} {:<28} {:<28} {mark}",
-                    text("name"),
-                    text("binary"),
-                    text("app_id")
-                );
+                println!("{}", stream_line(&s));
             }
             Ok(())
         }
@@ -161,7 +145,7 @@ fn run(cmd: Command) -> io::Result<()> {
                 println!("No window is open.");
             }
             for w in list {
-                let text = |k: &str| w[k].as_str().unwrap_or_default().to_string();
+                let text = |k: &str| shown(w[k].as_str().unwrap_or_default());
                 let marks: Vec<&str> = [("active", "in foreground"), ("matched", "selected")]
                     .into_iter()
                     .filter(|(k, _)| w[*k] == json!(true))
@@ -198,34 +182,39 @@ fn run(cmd: Command) -> io::Result<()> {
     }
 }
 
-/// Removes the helper and the polkit policy that the setup of the input
-/// access wrote, which needs the administrator password once more.
+/// Removes the udev rule, the helper and the polkit policy that the setup of
+/// the input access wrote, which needs the administrator password once more.
 fn remove_system_files() -> io::Result<()> {
-    let installed: Vec<&str> = [admin::HELPER_PATH, admin::POLICY_PATH]
-        .into_iter()
-        .filter(|p| std::path::Path::new(p).exists())
-        .collect();
-    // The helper removes both; without it there is nothing to run.
-    if !std::path::Path::new(admin::HELPER_PATH).exists() {
+    let installed: Vec<&str> = [
+        admin::UDEV_RULE_PATH,
+        admin::HELPER_PATH,
+        admin::POLICY_PATH,
+    ]
+    .into_iter()
+    .filter(|p| std::path::Path::new(p).exists())
+    .collect();
+    if installed.is_empty() {
         return Ok(());
     }
+    let files = installed.join(", ");
     eprintln!(
         "Your system will ask for your password to remove the system files of Push-to-Mute \
-         ({} and {}).",
-        admin::HELPER_PATH,
-        admin::POLICY_PATH
+         ({files})."
     );
     match admin::remove_system_files()? {
         admin::Outcome::Done => {
-            for path in installed {
+            for path in &installed {
                 println!("Removed {path}");
             }
+            if installed.contains(&admin::UDEV_RULE_PATH) {
+                println!(
+                    "Restart the computer to close the input devices for your programs again."
+                );
+            }
         }
-        admin::Outcome::Cancelled => println!(
-            "Kept {} and {}: the password dialog was cancelled.",
-            admin::HELPER_PATH,
-            admin::POLICY_PATH
-        ),
+        admin::Outcome::Cancelled => {
+            println!("Kept {files}: the password dialog was cancelled.")
+        }
     }
     Ok(())
 }
@@ -243,6 +232,38 @@ fn set(patch: Value) -> io::Result<()> {
     print_status(&TOOL.request("status", Value::Null)?)
 }
 
+fn stream_line(s: &Value) -> String {
+    let text = |k: &str| shown(s[k].as_str().unwrap_or_default());
+    let mark = if s["matched"] == json!(true) {
+        "muted on key"
+    } else {
+        ""
+    };
+    format!(
+        "{:<28} {:<28} {:<28} {mark}",
+        text("name"),
+        text("binary"),
+        text("app_id")
+    )
+}
+
+/// A name as it is safe to print: other programs choose the names of their
+/// streams and windows, so characters that control the terminal or reorder
+/// the text are replaced.
+fn shown(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\u{61c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => char::REPLACEMENT_CHARACTER,
+            c if c.is_control() => char::REPLACEMENT_CHARACTER,
+            c => c,
+        })
+        .collect()
+}
+
 fn print_status(s: &Value) -> io::Result<()> {
     let cfg = TOOL.request("config.get", Value::Null)?;
     let list = |v: &Value| {
@@ -250,6 +271,7 @@ fn print_status(s: &Value) -> io::Result<()> {
             .map(|a| {
                 a.iter()
                     .filter_map(Value::as_str)
+                    .map(shown)
                     .collect::<Vec<_>>()
                     .join(", ")
             })
@@ -257,7 +279,7 @@ fn print_status(s: &Value) -> io::Result<()> {
     };
     println!(
         "State:     {}",
-        s.get("text").and_then(Value::as_str).unwrap_or("unknown")
+        shown(s.get("text").and_then(Value::as_str).unwrap_or("unknown"))
     );
     println!(
         "Keys:      {}",
@@ -276,7 +298,7 @@ fn print_status(s: &Value) -> io::Result<()> {
             let mark = if met.contains(&c["app"]) { ", met" } else { "" };
             format!(
                 "{} ({}{mark})",
-                c["app"].as_str().unwrap_or_default(),
+                shown(c["app"].as_str().unwrap_or_default()),
                 c["when"].as_str().unwrap_or_default()
             )
         })
@@ -323,4 +345,26 @@ fn learn() -> io::Result<()> {
         return Ok(());
     }
     Err(io::Error::other("no key was pressed"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_applications_cannot_control_the_terminal() {
+        let line = stream_line(&json!({
+            "name": "Disc\u{1b}]52;c;AAAA\u{7}ord\nroot",
+            "binary": "a\u{9b}2Jb\r",
+            "app_id": "x\u{202e}y\u{2066}",
+            "matched": true,
+        }));
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        assert!(!line.contains(['\u{202e}', '\u{2066}']), "{line:?}");
+        assert!(line.contains("muted on key"));
+        assert_eq!(
+            shown("TeamSpeak 3 – Gäste 日本"),
+            "TeamSpeak 3 – Gäste 日本"
+        );
+    }
 }

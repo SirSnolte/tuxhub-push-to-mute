@@ -90,8 +90,9 @@ tuxhub-push-to-mute uninstall --purge   # also removes the settings
 ```
 
 If the access to the push-to-talk key was set up (see below), `uninstall`
-asks for your password once more to remove the helper and the polkit policy
-that the setup wrote. The udev rule stays.
+asks for your password once more to remove the udev rule, the helper and the
+polkit policy that the setup wrote. Restart the computer afterwards: until
+then, the input devices can stay open.
 
 ### Requirements
 
@@ -102,9 +103,14 @@ that the setup wrote. The udev rule stays.
   the password is for before the system asks. The setup also installs a
   small helper (`/usr/local/libexec/tuxhub-push-to-mute/helper`) and a
   polkit policy (`/usr/share/polkit-1/actions/io.github.sirsnolte.tuxhub.push-to-mute.policy`),
-  so that any later password dialog reads "Allow Push-to-Mute to read your
-  push-to-talk key" instead of a raw command. The helper can only install
-  the udev rule and remove itself; it takes no paths or other input.
+  so that any later password dialog says what it is for instead of showing a
+  raw command. The helper can only install and remove these files; it takes
+  no paths or other input.
+
+  Both ways open all keyboards and mice to **every program you run**, not
+  only to Push-to-Mute: such a program can read what you type, passwords
+  included, and with the udev rule also send input. Push-to-Mute itself
+  discards every key except the ones you chose.
 
 ## Usage
 
